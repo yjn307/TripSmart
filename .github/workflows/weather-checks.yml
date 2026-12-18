@@ -1,0 +1,18 @@
+name: weatherChecks (every 6 hours)
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"   # every 6 hours (UTC)
+  workflow_dispatch:         # adds a "Run workflow" button for demos
+
+jobs:
+  run-job:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the weatherChecks job on Back4App
+        run: |
+          curl -sS -f -X POST "https://parseapi.back4app.com/jobs/weatherChecks" \
+            -H "X-Parse-Application-Id: ${{ secrets.PARSE_APP_ID }}" \
+            -H "X-Parse-Master-Key: ${{ secrets.PARSE_MASTER_KEY }}" \
+            -H "Content-Type: application/json" \
+            -d '{}'

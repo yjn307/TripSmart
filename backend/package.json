@@ -1,0 +1,19 @@
+{
+  "name": "tripsmart-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Back4App Cloud Code, scheduled jobs and setup scripts for TripSmart",
+  "scripts": {
+    "setup": "node scripts/setup-schema.js",
+    "smoke": "node scripts/smoke-test.js",
+    "test": "node --test test/*.test.js",
+    "check": "node scripts/check-syntax.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "parse": "^8.7.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
