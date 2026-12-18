@@ -101,6 +101,7 @@ export default function DestinationSearch() {
                 <ListItem
                   key={p.sourceId}
                   icon="location-outline"
+                  image={p.image}
                   title={p.name}
                   subtitle={[p.region, p.country].filter(Boolean).join(', ') + (p.population ? ` · pop. ${p.population.toLocaleString()}` : '')}
                   onPress={() => choose(p)}

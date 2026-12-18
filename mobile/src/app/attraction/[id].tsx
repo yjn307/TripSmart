@@ -68,7 +68,7 @@ export default function AttractionDetails() {
       <StateView loading={d.loading} error={d.error} onRetry={d.reload}>
         {a && (
           <>
-            {d.data?.wiki?.image && <Image source={{ uri: d.data.wiki.image }} style={{ width: '100%', height: 200, borderRadius: 12, marginBottom: space.md }} contentFit="cover" />}
+            {(d.data?.wiki?.image || a.image) && <Image source={{ uri: (d.data?.wiki?.image || a.image)! }} style={{ width: '100%', height: 200, borderRadius: 12, marginBottom: space.md }} contentFit="cover" />}
             <H1>{a.name}</H1>
             <Row style={{ marginBottom: space.md }}>
               <Badge label={titleCase(a.category)} />

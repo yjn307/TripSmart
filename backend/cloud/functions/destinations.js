@@ -37,6 +37,20 @@ async function getDestination(id) {
   return d;
 }
 
+/** Add Wikipedia photos to up to 60 attractions that have a Wikipedia link and no photo yet (saved, so it's done once). */
+async function addAttractionImages(list) {
+  const todo = list.filter((a) => a.get('wikipedia') && a.get('image') === undefined).slice(0, 60);
+  if (!todo.length) return;
+  let thumbs = {};
+  try {
+    thumbs = await apis.wikiThumbs(todo.map((a) => a.get('wikipedia')));
+  } catch (e) {
+    return; // photos are optional — never fail the list because of them
+  }
+  todo.forEach((a) => a.set('image', thumbs[a.get('wikipedia')] || null));
+  await Parse.Object.saveAll(todo, M);
+}
+
 /** Fetch POIs for a destination and persist them as Attraction rows (deduplicated by sourceId). */
 async function attractionsFor(dest) {
   const res = await apis.getPois(dest.get('latitude'), dest.get('longitude'));
@@ -69,7 +83,9 @@ async function attractionsFor(dest) {
     bySource.set(p.sourceId, a);
   }
   if (toSave.length) await Parse.Object.saveAll(toSave, M);
-  return { list: [...bySource.values()], fetchedAt: res.fetchedAt, stale: res.stale };
+  const list = [...bySource.values()];
+  await addAttractionImages(list);
+  return { list, fetchedAt: res.fetchedAt, stale: res.stale };
 }
 
 async function isFavorite(user, field, obj) {
@@ -86,7 +102,14 @@ function register() {
     requireUser(req);
     const query = str(req.params.query, 'Search text', { min: 2, max: 80 });
     const res = await apis.searchPlaces(query, 15);
-    return { results: res.data, fetchedAt: res.fetchedAt, stale: res.stale, source: 'Open-Meteo Geocoding' };
+    let thumbs = {};
+    try {
+      thumbs = await apis.wikiThumbs(res.data.map((p) => p.name), 300);
+    } catch (e) {
+      thumbs = {}; // photos are optional
+    }
+    const results = res.data.map((p) => ({ ...p, image: thumbs[p.name] || null }));
+    return { results, fetchedAt: res.fetchedAt, stale: res.stale, source: 'Open-Meteo Geocoding · photos: Wikimedia' };
   });
 
   Parse.Cloud.define('getDestinationDetails', async (req) => {
@@ -132,6 +155,14 @@ function register() {
     if (req.params.category) items = items.filter((a) => a.category === req.params.category);
     items.sort((a, b) => Number(!!b.wikipedia) - Number(!!a.wikipedia) || a.name.localeCompare(b.name));
     return { attractions: items, fetchedAt, stale, source: 'OpenStreetMap contributors (Overpass API)' };
+  });
+
+  // Photos for a list of place names, e.g. the featured cities on Explore.
+  Parse.Cloud.define('getPlaceImages', async (req) => {
+    requireUser(req);
+    const titles = Array.isArray(req.params.titles) ? req.params.titles.map(String).slice(0, 50) : [];
+    if (!titles.length) fail('titles must be a non-empty list.');
+    return { images: await apis.wikiThumbs(titles, 500), source: 'Wikimedia' };
   });
 
   Parse.Cloud.define('getAttractionDetails', async (req) => {

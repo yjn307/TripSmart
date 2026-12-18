@@ -56,6 +56,7 @@ export const api = {
     call<{ attraction: Attraction; destination: Destination; wiki: Wiki | null; wikiError: string | null; isFavorite: boolean }>('getAttractionDetails', { attractionId }),
   recommendAttractions: (destinationId: string, limit = 6) =>
     call<{ interests: string[]; recommendations: Attraction[]; fetchedAt: string }>('recommendAttractions', { destinationId, limit }),
+  getPlaceImages: (titles: string[]) => call<{ images: Record<string, string> }>('getPlaceImages', { titles }),
   getWeather: (latitude: number, longitude: number) => call<Weather>('getWeather', { latitude, longitude }),
   getHolidays: (countryCode: string, year?: number) => call<{ holidays: Holiday[] } & Stamp>('getHolidays', { countryCode, year }),
   listCurrencies: () => call<{ currencies: { code: string; name: string }[]; fetchedAt: string }>('listCurrencies'),

@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { Image } from 'expo-image';
 import { Stack } from 'expo-router';
 import type { ComponentProps, ReactNode } from 'react';
 import {
@@ -163,11 +164,13 @@ export function Badge({ label, tone = 'info' }: { label: string; tone?: 'info' |
 }
 
 export function ListItem({
-  title, subtitle, icon, right, onPress,
-}: { title: string; subtitle?: string; icon?: string; right?: ReactNode; onPress?: () => void }) {
+  title, subtitle, icon, image, right, onPress,
+}: { title: string; subtitle?: string; icon?: string; image?: string | null; right?: ReactNode; onPress?: () => void }) {
   return (
     <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => [styles.listItem, pressed && { backgroundColor: '#F3F4F6' }]}>
-      {icon && (
+      {image ? (
+        <Image source={{ uri: image }} style={styles.listThumb} contentFit="cover" transition={150} accessibilityIgnoresInvertColors />
+      ) : icon && (
         <View style={styles.listIcon}>
           <Icon name={icon} size={20} color={colors.primary} />
         </View>
@@ -287,6 +290,7 @@ export const styles = StyleSheet.create({
   hint: { color: colors.muted, marginTop: 4, fontSize: 13 },
   chip: { borderWidth: 1, borderColor: colors.border, backgroundColor: '#fff', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
   listItem: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, paddingHorizontal: space.sm, borderRadius: radius.sm },
+  listThumb: { width: 56, height: 56, borderRadius: 10, backgroundColor: colors.primarySoft },
   listIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
   listTitle: { fontSize: 16, fontWeight: '600', color: colors.text },
   listSub: { fontSize: 13, color: colors.muted, marginTop: 2 },

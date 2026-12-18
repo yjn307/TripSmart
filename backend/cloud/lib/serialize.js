@@ -32,6 +32,7 @@ function attraction(a) {
     openingHours: a.get('openingHours') || null,
     wikipedia: a.get('wikipedia') || null,
     wikidata: a.get('wikidata') || null,
+    image: a.get('image') || null,
     sourceId: a.get('sourceId'),
   };
 }

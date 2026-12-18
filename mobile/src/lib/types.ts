@@ -10,6 +10,7 @@ export type Place = {
   longitude: number;
   population: number | null;
   timezone: string | null;
+  image?: string | null;
 };
 
 export type Destination = {
@@ -35,6 +36,7 @@ export type Attraction = {
   website: string | null;
   openingHours: string | null;
   wikipedia: string | null;
+  image?: string | null;
   score?: number;
 };
 

@@ -132,6 +132,54 @@ async function wikiSummary(title) {
   );
 }
 
+/**
+ * Thumbnails for many Wikipedia titles in one request per language (max 50 titles each).
+ * Accepts plain titles ("Lisbon") or OSM-style tags ("es:Alcázar de Colón").
+ * Returns { [inputTitle]: imageUrl } — titles without an image are left out.
+ */
+async function wikiThumbs(titles, size = 400) {
+  const byLang = {};
+  for (const raw of [...new Set(titles.filter(Boolean))].slice(0, 100)) {
+    const m = /^([a-z]{2,3}):(.+)$/.exec(raw);
+    const lang = m ? m[1] : 'en';
+    const title = m ? m[2] : raw;
+    (byLang[lang] = byLang[lang] || []).push({ raw, title });
+  }
+  const out = {};
+  for (const [lang, items] of Object.entries(byLang)) {
+    for (let i = 0; i < items.length; i += 50) {
+      const chunk = items.slice(i, i + 50);
+      const key = `thumbs:${lang}:${size}:${chunk.map((c) => c.title.toLowerCase()).sort().join('|')}`.slice(0, 900);
+      const res = await cached(
+        key,
+        24 * 30 * HOUR,
+        async () => {
+          const url =
+            `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1` +
+            `&prop=pageimages&piprop=thumbnail&pithumbsize=${size}&titles=${enc(chunk.map((c) => c.title).join('|'))}`;
+          const j = await fetchJson('mediawiki', { url, timeoutMs: 8000 });
+          const q = j.query || {};
+          // Map every input title through normalisation/redirects to its final page title.
+          const rename = {};
+          for (const n of [...(q.normalized || []), ...(q.redirects || [])]) rename[n.from] = n.to;
+          const imageOf = {};
+          for (const p of q.pages || []) if (p.thumbnail) imageOf[p.title] = p.thumbnail.source;
+          const map = {};
+          for (const c of chunk) {
+            let t = c.title;
+            for (let k = 0; k < 3 && rename[t]; k++) t = rename[t];
+            if (imageOf[t]) map[c.title] = imageOf[t];
+          }
+          return map;
+        },
+        { api: 'mediawiki' }
+      );
+      for (const c of chunk) if (res.data[c.title]) out[c.raw] = res.data[c.title];
+    }
+  }
+  return out;
+}
+
 // ---------------- 4. Frankfurter ----------------
 /** Try each Frankfurter endpoint in turn (v2, then the long-standing v1 API on two hosts). */
 async function frankfurterRate(from, to, date) {
@@ -262,22 +310,68 @@ function categorize(tags = {}) {
 }
 
 async function overpassQuery(query) {
+  // Spend at most ~16 s across all mirrors so there's time left for the Wikipedia fallback.
+  const deadline = Date.now() + 16000;
   let lastErr;
   for (const url of OVERPASS_URLS) {
+    const left = deadline - Date.now();
+    if (left < 2000) break;
     try {
       return await fetchJson('overpass', {
         url,
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: `data=${enc(query)}`,
-        timeoutMs: 12000, // short per mirror so the whole request stays within Back4App's time limit
+        timeoutMs: Math.min(9000, left), // short per mirror so the whole request stays within Back4App's time limit
         retries: 0,
       });
     } catch (e) {
       lastErr = e; // try the next mirror
     }
   }
-  throw lastErr;
+  throw lastErr || new Error('overpass timed out.');
+}
+
+/** Guess a category from a Wikipedia article title (used when Overpass is unavailable). */
+function categorizeTitle(title) {
+  const t = title.toLowerCase();
+  if (/museum|museo|musée/.test(t)) return { category: 'museum', indoor: true };
+  if (/gallery|galería|galerie/.test(t)) return { category: 'gallery', indoor: true };
+  if (/aquarium|acuario/.test(t)) return { category: 'aquarium', indoor: true };
+  if (/theat(re|er)|teatro|opera/.test(t)) return { category: 'theatre', indoor: true };
+  if (/cathedral|church|basilica|chapel|mosque|temple|synagogue|catedral|iglesia/.test(t)) return { category: 'landmark', indoor: true };
+  if (/castle|fortress|fort |fortaleza|castillo|alcázar|alcazar|palace|palacio/.test(t)) return { category: 'castle', indoor: false };
+  if (/park|parque|garden|jard|beach|playa|botanical/.test(t)) return { category: 'park', indoor: false };
+  if (/zoo/.test(t)) return { category: 'zoo', indoor: false };
+  if (/market|mercado/.test(t)) return { category: 'market', indoor: false };
+  if (/monument|memorial|statue|plaza|square|tower|torre|bridge|puente/.test(t)) return { category: 'historic', indoor: false };
+  return null; // not obviously a tourist place (e.g. a street, school or company) → skip
+}
+
+/** Fallback POI source: Wikipedia articles near the coordinates (MediaWiki GeoSearch). */
+async function wikiGeoPois(lat, lon) {
+  const url =
+    'https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&list=geosearch' +
+    `&gscoord=${lat}%7C${lon}&gsradius=10000&gslimit=100`;
+  const j = await fetchJson('mediawiki', { url, timeoutMs: 8000 });
+  return ((j.query && j.query.geosearch) || [])
+    .map((g) => {
+      const c = categorizeTitle(g.title);
+      if (!c) return null;
+      return {
+        sourceId: `wiki:${g.pageid}`,
+        name: g.title,
+        category: c.category,
+        indoor: c.indoor,
+        latitude: g.lat,
+        longitude: g.lon,
+        website: null,
+        openingHours: null,
+        wikipedia: `en:${g.title}`,
+        wikidata: null,
+      };
+    })
+    .filter(Boolean);
 }
 
 async function getPois(lat, lon, radiusM = 5000) {
@@ -295,7 +389,15 @@ async function getPois(lat, lon, radiusM = 5000) {
   nwr["amenity"~"^(theatre|marketplace)$"]["name"]${around};
 );
 out center tags 150;`;
-      const j = await overpassQuery(query);
+      let j;
+      try {
+        j = await overpassQuery(query);
+      } catch (e) {
+        // Every Overpass server failed — fall back to notable places from Wikipedia so the screen still works.
+        const wiki = await wikiGeoPois(lat, lon);
+        if (!wiki.length) throw e;
+        return wiki;
+      }
       const seen = new Set();
       return (j.elements || [])
         .map((e) => {
@@ -330,9 +432,11 @@ module.exports = {
   isRainy,
   searchPlaces,
   wikiSummary,
+  wikiThumbs,
   getRate,
   listCurrencies,
   getHolidays,
   getPois,
   categorize,
+  categorizeTitle,
 };

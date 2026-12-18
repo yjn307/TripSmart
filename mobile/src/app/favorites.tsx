@@ -34,7 +34,7 @@ export default function Favorites() {
         {dests.length > 0 && (
           <Card style={{ paddingVertical: space.sm }}>
             {dests.map((x) => (
-              <ListItem key={x.id} icon="location-outline" title={x.destination!.name} subtitle={x.destination!.country}
+              <ListItem key={x.id} icon="location-outline" image={x.destination!.image} title={x.destination!.name} subtitle={x.destination!.country}
                 onPress={() => router.push({ pathname: '/destination/details', params: { id: x.destination!.id } })}
                 right={removeBtn(() => remove('destination', x.destination!.id, x.id))} />
             ))}
@@ -44,7 +44,7 @@ export default function Favorites() {
         {atts.length > 0 && (
           <Card style={{ paddingVertical: space.sm }}>
             {atts.map((x) => (
-              <ListItem key={x.id} icon={CATEGORY_ICON[x.attraction!.category] || 'star-outline'} title={x.attraction!.name} subtitle={titleCase(x.attraction!.category)}
+              <ListItem key={x.id} icon={CATEGORY_ICON[x.attraction!.category] || 'star-outline'} image={x.attraction!.image} title={x.attraction!.name} subtitle={titleCase(x.attraction!.category)}
                 onPress={() => router.push(`/attraction/${x.attraction!.id}`)}
                 right={removeBtn(() => remove('attraction', x.attraction!.id, x.id))} />
             ))}

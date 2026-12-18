@@ -29,6 +29,7 @@ export default function Attractions() {
               <ListItem
                 key={x.id}
                 icon={CATEGORY_ICON[x.category] || 'star-outline'}
+                image={x.image}
                 title={x.name}
                 subtitle={`${titleCase(x.category)}${x.indoor ? ' · indoor' : ''}${x.openingHours ? ` · ${x.openingHours}` : ''}`}
                 onPress={() => router.push(`/attraction/${x.id}`)}
@@ -36,7 +37,7 @@ export default function Attractions() {
             ))}
           </Card>
         </StateView>
-        <DataStamp source="© OpenStreetMap contributors (Overpass API)" fetchedAt={a.data?.fetchedAt} stale={a.data?.stale} />
+        <DataStamp source="© OpenStreetMap contributors (Overpass API) · photos: Wikimedia" fetchedAt={a.data?.fetchedAt} stale={a.data?.stale} />
       </StateView>
     </Screen>
   );

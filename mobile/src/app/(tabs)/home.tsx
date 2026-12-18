@@ -50,7 +50,7 @@ export default function Home() {
             <StateView loading={recs.loading} error={null} empty={!recs.data?.recommendations.length} emptyText="No recommendations yet.">
               <Card style={{ paddingVertical: space.sm }}>
                 {recs.data?.recommendations.map((a) => (
-                  <ListItem key={a.id} title={a.name} subtitle={titleCase(a.category)} icon={CATEGORY_ICON[a.category] || 'star-outline'} onPress={() => router.push(`/attraction/${a.id}`)} />
+                  <ListItem key={a.id} title={a.name} subtitle={titleCase(a.category)} icon={CATEGORY_ICON[a.category] || 'star-outline'} image={a.image} onPress={() => router.push(`/attraction/${a.id}`)} />
                 ))}
               </Card>
               <DataStamp source="Ranked by your interests · © OpenStreetMap contributors" fetchedAt={recs.data?.fetchedAt} />
