@@ -36,7 +36,7 @@ const config: ExpoConfig = {
   ],
   experiments: { reactCompiler: true },
   extra: {
-    eas: { projectId: process.env.EAS_PROJECT_ID },
+    eas: { projectId: process.env.EAS_PROJECT_ID || '4a0dcc8f-d913-4621-abde-4888e2abc05a' },
   },
 };
 

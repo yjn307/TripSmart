@@ -133,6 +133,42 @@ async function wikiSummary(title) {
 }
 
 // ---------------- 4. Frankfurter ----------------
+/** Try each Frankfurter endpoint in turn (v2, then the long-standing v1 API on two hosts). */
+async function frankfurterRate(from, to, date) {
+  const attempts = [
+    async () => {
+      const j = await fetchJson('frankfurter', {
+        url: `https://api.frankfurter.dev/v2/rates?base=${enc(from)}&quotes=${enc(to)}` + (date ? `&date=${date}` : ''),
+        timeoutMs: 8000,
+        retries: 0,
+      });
+      const rows = Array.isArray(j) ? j.filter((r) => r.quote === to) : [];
+      const row = rows[rows.length - 1];
+      if (!row || !(row.rate > 0)) throw new Error('no rate');
+      return { rate: row.rate, date: row.date };
+    },
+    ...['https://api.frankfurter.dev/v1', 'https://api.frankfurter.app'].map((base) => async () => {
+      const j = await fetchJson('frankfurter', {
+        url: `${base}/${date || 'latest'}?base=${enc(from)}&symbols=${enc(to)}`,
+        timeoutMs: 8000,
+        retries: 0,
+      });
+      const rate = j && j.rates && j.rates[to];
+      if (!(rate > 0)) throw new Error('no rate');
+      return { rate, date: j.date };
+    }),
+  ];
+  let lastErr;
+  for (const attempt of attempts) {
+    try {
+      return await attempt();
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr;
+}
+
 /** Returns rate so that 1 `from` = rate `to`, for `date` (YYYY-MM-DD) or latest. */
 async function getRate(from, to, date) {
   if (from === to) return { data: { rate: 1, date: date || null, from, to }, fetchedAt: new Date().toISOString(), cached: true, stale: false };
@@ -141,13 +177,8 @@ async function getRate(from, to, date) {
     key,
     date ? 24 * 365 * HOUR : 6 * HOUR, // historical rates never change
     async () => {
-      const url =
-        `https://api.frankfurter.dev/v2/rates?base=${enc(from)}&quotes=${enc(to)}` + (date ? `&date=${date}` : '');
-      const j = await fetchJson('frankfurter', { url });
-      const rows = Array.isArray(j) ? j : [];
-      const row = rows.find((r) => r.quote === to) || rows.filter((r) => r.quote === to).pop();
-      if (!row || !(row.rate > 0)) throw new Error(`No exchange rate for ${from}→${to}.`);
-      return { rate: row.rate, date: row.date, from, to };
+      const r = await frankfurterRate(from, to, date);
+      return { rate: r.rate, date: r.date, from, to };
     },
     { api: 'frankfurter' }
   );
@@ -158,8 +189,13 @@ async function listCurrencies() {
     'fx:currencies',
     24 * 7 * HOUR,
     async () => {
-      const j = await fetchJson('frankfurter', { url: 'https://api.frankfurter.dev/v2/currencies' });
-      // v2 returns an array of {iso_code|code, name} or an object map; normalise both.
+      let j;
+      try {
+        j = await fetchJson('frankfurter', { url: 'https://api.frankfurter.dev/v2/currencies', timeoutMs: 8000, retries: 0 });
+      } catch (e) {
+        j = await fetchJson('frankfurter', { url: 'https://api.frankfurter.dev/v1/currencies', timeoutMs: 8000, retries: 0 });
+      }
+      // v2 returns an array of {iso_code|code, name}; v1 returns an object map. Normalise both.
       if (Array.isArray(j)) {
         return j.map((c) => ({ code: c.iso_code || c.code, name: c.name })).filter((c) => c.code);
       }
@@ -196,7 +232,14 @@ async function getHolidays(countryCode, year) {
 }
 
 // ---------------- 6. Overpass / OSM ----------------
-const OVERPASS_URL = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter';
+// The main public Overpass server is often overloaded, so fall back to community mirrors.
+const OVERPASS_URLS = [
+  process.env.OVERPASS_URL,
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+].filter(Boolean);
 
 /** Map raw OSM tags to an app category and an indoor flag. */
 function categorize(tags = {}) {
@@ -218,28 +261,41 @@ function categorize(tags = {}) {
   return { category: 'attraction', indoor: false };
 }
 
-async function getPois(lat, lon, radiusM = 6000) {
+async function overpassQuery(query) {
+  let lastErr;
+  for (const url of OVERPASS_URLS) {
+    try {
+      return await fetchJson('overpass', {
+        url,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `data=${enc(query)}`,
+        timeoutMs: 12000, // short per mirror so the whole request stays within Back4App's time limit
+        retries: 0,
+      });
+    } catch (e) {
+      lastErr = e; // try the next mirror
+    }
+  }
+  throw lastErr;
+}
+
+async function getPois(lat, lon, radiusM = 5000) {
   const key = `pois:${lat.toFixed(3)}:${lon.toFixed(3)}:${radiusM}`;
   return cached(
     key,
     24 * 7 * HOUR,
     async () => {
       const around = `(around:${radiusM},${lat},${lon})`;
-      const query = `[out:json][timeout:25];
+      const query = `[out:json][timeout:20];
 (
-  nwr["tourism"~"^(museum|gallery|attraction|viewpoint|zoo|theme_park|aquarium|artwork)$"]["name"]${around};
-  nwr["historic"~"^(monument|castle|memorial|ruins|archaeological_site|fort)$"]["name"]${around};
+  nwr["tourism"~"^(museum|gallery|attraction|viewpoint|zoo|theme_park|aquarium)$"]["name"]${around};
+  nwr["historic"~"^(monument|castle|memorial|ruins|fort)$"]["name"]${around};
   nwr["leisure"~"^(park|garden)$"]["name"]["wikidata"]${around};
   nwr["amenity"~"^(theatre|marketplace)$"]["name"]${around};
 );
-out center tags 200;`;
-      const j = await fetchJson('overpass', {
-        url: OVERPASS_URL,
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: `data=${enc(query)}`,
-        timeoutMs: 30000,
-      });
+out center tags 150;`;
+      const j = await overpassQuery(query);
       const seen = new Set();
       return (j.elements || [])
         .map((e) => {

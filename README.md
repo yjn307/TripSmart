@@ -6,15 +6,17 @@ Travellers discover destinations, generate weather-aware multi-day itineraries, 
 | Part | Folder | What's in it |
 |---|---|---|
 | Mobile app | `mobile/` | 30 screens, Parse auth, push registration, loading/empty/error/offline states |
-| Backend | `backend/cloud/` | 62 Cloud Functions (incl. all 10 from the spec), 3 scheduled jobs, triggers |
+| Backend | `backend/cloud/` | 62 Cloud Functions (incl. all 10 from the spec), 3 jobs, triggers — source code |
+| Deployable backend | `backend/dist/main.js` | the whole backend bundled into **one file** to paste into Back4App (`npm run bundle`) |
 | Backend scripts | `backend/scripts/` | schema/CLP/index setup, live smoke test, Cloud Code loader check |
+| Job scheduler | `.github/workflows/weather-checks.yml` | GitHub Actions timer that runs `weatherChecks` every 6 h |
 | Admin panel | `admin/` | 8 screens (React + Vite), server-enforced admin role, audit log |
 | Docs | `docs/` | schema, API, screens, permissions, business rules, plan, tests, dev log, demo script |
 
 ```
 Mobile app / Admin web ──(session token)──► Back4App Cloud Functions ──► Database (CLP-locked classes)
                                                      │                 └─► External APIs (cached in APICache)
-Scheduled Cloud Jobs ──► Expo Push API ──► registered devices
+Scheduled jobs (Back4App scheduler + GitHub Actions) ──► Expo Push API ──► registered devices
 ```
 
 ## External APIs (6 travel APIs, all free / no key)
@@ -27,73 +29,74 @@ Scheduled Cloud Jobs ──► Expo Push API ──► registered devices
 | Frankfurter | Historical + latest exchange rates |
 | Nager.Date | Public holidays during the trip |
 | Overpass / OpenStreetMap | Attractions / points of interest |
-| Expo Push API | Remote notifications (not counted toward the five) |
+| Expo Push API | Remote notifications (not counted among the six) |
 
-All external calls run **server-side** with a 10 s timeout, one retry on 429/5xx, logging to `APILog`, caching in `APICache` and a stale-copy fallback. See `docs/API.md`.
+All external calls run **server-side** with timeouts, retries, logging to `APILog`, caching in `APICache` and a stale-copy fallback. Overpass falls back to three mirror servers and Frankfurter to its v1 API when the primary endpoint fails. See `docs/API.md`.
 
 ---
 
 ## 1. Prerequisites
 
-* Node.js 20 LTS or newer, Git, a phone with Expo Go (for UI work) and an Android or iOS device for push.
-* Accounts: [Back4App](https://www.back4app.com), [Expo](https://expo.dev). For Android push: a Firebase project (free).
+* Node.js 20 LTS or newer and Git (Windows: `winget install OpenJS.NodeJS.LTS` and `winget install Git.Git`, then **close and reopen** the terminal).
+* A phone with **Expo Go**. Tested on an **iPhone**: the app *and real remote push* work in Expo Go on iOS.
+* Free accounts: [Back4App](https://www.back4app.com), [Expo](https://expo.dev), [GitHub](https://github.com).
+
+> **Windows notes:** if npm says *"running scripts is disabled"*, run `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` once. Use `copy` instead of `cp`. A config file must be named exactly `.env` (no space, no `.txt`) — check with `ls -Force`.
 
 ## 2. Back4App backend
 
-1. Create a new Back4App app. Copy **Application ID**, **JavaScript key** and **Master key** (App Settings → Security & Keys).
-2. Deploy Cloud Code: Dashboard → **Cloud Code** → upload the *contents* of `backend/cloud/` so that `main.js` sits at the root of the Cloud Code `cloud` folder (keep the `lib/` and `functions/` sub-folders), then **Deploy**.
-   *CLI alternative:* `b4a configure accountkey`, `b4a new` (link existing app), copy `backend/cloud/*` into the generated `cloud/` folder, `b4a deploy`.
-3. Environment variables (Server Settings → Environment Variables):
-   ```
-   HTTP_USER_AGENT=TripSmart-StudentProject/1.0 (your-email@njit.edu)
-   ```
-   (Wikipedia and Overpass ask every client to send a descriptive User-Agent.)
-4. Create the schema, permissions, indexes and admin role **from your computer** (the master key never leaves your machine):
+1. Create a new Back4App app (*Build new app* → *Backend as a Service*). From **App Settings → Security & Keys** copy the **Application ID**, **JavaScript key** and **Master key**.
+2. **Deploy the Cloud Code (one file).** Open **Cloud Code** → click `cloud/main.js` → select all the sample code and paste over it the full contents of **`backend/dist/main.js`** → **Save** → **DEPLOY**. The first line must start with `// TripSmart Cloud Code — single-file bundle`.
+   Back4App won't let you delete `main.js`, so paste over it. If you change anything in `backend/cloud/`, rebuild the file with `cd backend && npm run bundle` and paste it again.
+3. **Environment variable:** **App Settings → Environment Variables** → add `HTTP_USER_AGENT=TripSmart-StudentProject/1.0 (your-email@njit.edu)` → Save → **DEPLOY** again. (Wikipedia and Overpass ask clients to identify themselves.)
+4. **Create the schema from your computer** (the master key never leaves your machine):
    ```bash
    cd backend
-   cp .env.example .env      # fill in PARSE_APP_ID, PARSE_JS_KEY, PARSE_MASTER_KEY, ADMIN_EMAIL
+   cp .env.example .env      # Windows: copy .env.example .env — fill in PARSE_APP_ID, PARSE_JS_KEY, PARSE_MASTER_KEY, ADMIN_EMAIL
    npm install
-   npm run check             # loads Cloud Code locally, lists every function/job
-   npm test                  # unit tests for itinerary, budget and packing logic
-   npm run setup             # creates classes, CLPs, indexes, 'admin' role, default AppSettings
+   npm run check             # loads Cloud Code locally → "All 10 spec functions present."
+   npm test                  # unit tests → pass 12, fail 0
+   npm run setup             # creates classes, CLPs, indexes, 'admin' role, default AppSettings → "Setup complete."
    ```
-   Register `ADMIN_EMAIL` in the mobile app first, then run `npm run setup` again to add it to the admin role.
-5. **Password reset emails:** App Settings → *Verification emails / Password reset* → enable (Back4App sends them).
-6. **Scheduled jobs:** Server Settings → **Background Jobs** → *Schedule a job*:
-   | Job | Schedule |
-   |---|---|
-   | `upcomingTripReminders` | Daily, 09:00 UTC |
-   | `weatherChecks` | Every 6 hours |
-   | `checkPushReceipts` | Hourly (optional — `weatherChecks` also runs it) |
-   If your plan can't schedule jobs, use an authorised external scheduler (e.g. a GitHub Actions cron) that `POST`s to `https://parseapi.back4app.com/jobs/<name>` with the `X-Parse-Application-Id` and `X-Parse-Master-Key` headers stored as repository secrets.
-7. Live acceptance smoke test (uses only the JS key, like the app):
+5. **Register `ADMIN_EMAIL` in the mobile app** (section 3), then run `npm run setup` again → *"✔ you@njit.edu is an admin"*.
+6. **Password reset emails:** Parse on Back4App sends them by default — test *Forgot password* in the app (check spam). To customise the sender, use the **Verification emails** settings.
+7. **Scheduled jobs.** Back4App's free plan allows a limited number of scheduled jobs, so they're split:
+
+   | Job | Where it is scheduled | When |
+   |---|---|---|
+   | `upcomingTripReminders` | Back4App → **Cloud Code → Jobs → Schedule a job** | daily, 14:00 UTC (9:00 New York) |
+   | `weatherChecks` | **GitHub Actions** (`.github/workflows/weather-checks.yml`) | every 6 hours |
+   | `checkPushReceipts` | not scheduled separately — `weatherChecks` runs it at the end of every run | — |
+
+   GitHub setup: push the repo, then in **Settings → Secrets and variables → Actions** add `PARSE_APP_ID` and `PARSE_MASTER_KEY`. Test it from the **Actions** tab → *weatherChecks (every 6 hours)* → **Run workflow** (green ✓). A `403` means a secret has a typo or extra space.
+   On a paid Back4App plan you can instead schedule all three jobs in Back4App (`0 */6 * * *` for `weatherChecks`).
+8. **Live acceptance smoke test** (uses only the JS key, like the app):
    ```bash
    npm run smoke             # 20 checks: auth, live APIs, itinerary, budget alerts, packing, privacy, admin rejection
    ```
+   The first attractions request for a new city can time out while the public Overpass servers are busy; the result is still cached for 7 days, so running the test again passes.
 
 ## 3. Mobile app
 
 ```bash
 cd mobile
-cp .env.example .env         # EXPO_PUBLIC_PARSE_APP_ID / EXPO_PUBLIC_PARSE_JS_KEY (public keys only)
+cp .env.example .env         # EXPO_PUBLIC_PARSE_APP_ID / EXPO_PUBLIC_PARSE_JS_KEY (public keys only — never the master key)
 npm install
-npx expo start               # scan the QR code with Expo Go
+npx expo start --go          # --go = Expo Go mode
 ```
-Everything except **remote push** works in Expo Go. Since SDK 53, Expo Go on Android can't receive remote pushes, so for push you need a **development build**:
+Open the app with **Expo Go** (iPhone: scan with the Camera app; Android: scan from inside Expo Go). If the phone can't connect (e.g. campus Wi-Fi), use `npx expo start --go --tunnel`.
+Without `--go`, Expo shows a QR code for a *development build* (the project includes `expo-dev-client`) and phones report *"No usable data found"* — press **s** to switch to Expo Go.
 
-```bash
-npm install -g eas-cli && eas login
-eas init                                     # prints the projectId → put it in mobile/.env as EAS_PROJECT_ID
-eas credentials                              # Android: upload FCM V1 service-account key; iOS: push key (paid Apple account)
-eas build --profile development --platform android
-npx expo start --dev-client                  # open the installed dev build on the phone
-```
-Android push setup: create a Firebase project → add an Android app with package `edu.njit.tripsmart` → download `google-services.json` into `mobile/` (it is git-ignored) → in Firebase *Service accounts* generate a private key → upload it with `eas credentials` (FCM V1).
-Android maps in a dev build also need `GOOGLE_MAPS_ANDROID_API_KEY` (Maps SDK for Android). iOS uses Apple Maps with no key.
+### Push notifications
 
-Quick UI check in a browser (map shows a placeholder, no push): `npx expo start --web`.
+The project is linked to the EAS project `@yjn201/tripsmart` (`extra.eas.projectId` in `app.config.ts`). To use your own Expo account instead, run `eas login` and `eas init` in `mobile/`, then put the printed ID in `app.config.ts` (or `EAS_PROJECT_ID` in `mobile/.env`).
 
-Checks: `npx tsc --noEmit`, `npx eslint src`.
+- **iPhone (tested):** remote push works **in Expo Go**. Sign in → allow notifications → **Profile → Settings & notifications → Register this device** → *"This device is registered for push notifications."*
+- **Android:** Expo Go on Android can't receive remote push since SDK 53, so use a development build: create a Firebase project with package `edu.njit.tripsmart`, upload its FCM V1 service-account key with `eas credentials`, then `eas build --profile development --platform android` and `npx expo start --dev-client`. Maps in an Android dev build also need `GOOGLE_MAPS_ANDROID_API_KEY`.
+
+Send a test push from **Admin → Send notification**, or generate an itinerary and put the app in the background: the *"Itinerary ready"* push opens the itinerary when tapped. Delivery shows in **Admin → Notification history** (*sent* → *delivered*).
+
+Quick UI check in a browser (map shows a placeholder, no push): `npx expo start --web`. Checks: `npx tsc --noEmit`, `npx eslint src`.
 
 ## 4. Admin panel
 
@@ -126,12 +129,12 @@ Full matrix: `docs/PERMISSIONS.md`.
 | Env examples without secrets | `backend/.env.example`, `mobile/.env.example`, `admin/.env.example` |
 | Database schema | `docs/SCHEMA.md` (+ `backend/scripts/setup-schema.js`) |
 | API documentation | `docs/API.md` |
-| Cloud Code + job configuration | `backend/cloud/`, section 2.6 above |
+| Cloud Code + job configuration | `backend/cloud/` (source), `backend/dist/main.js` (deployed), `.github/workflows/`, section 2 steps 2 and 7 |
 | Screen inventory | `docs/SCREENS.md` (+ `docs/screenshots/`) |
 | Test results | `docs/TEST_RESULTS.md` |
 | Development log | `docs/DEV_LOG.md` |
 | Demo video (5–10 min) | follow `docs/DEMO_SCRIPT.md` |
-| Evidence of remote push + backend execution | Admin → Notification history (ticket → receipt), Back4App → Jobs status, phone screen recording |
+| Evidence of remote push + backend execution | Admin → Notification history (ticket → receipt), Back4App → Jobs status, GitHub → Actions runs, phone screen recording |
 
 ## Attribution
 

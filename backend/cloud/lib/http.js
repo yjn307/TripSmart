@@ -74,7 +74,8 @@ async function fetchJson(api, opts) {
   }
   const timeoutMs = opts.timeoutMs || DEFAULT_TIMEOUT_MS;
   let lastErr;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const attempts = opts.retries === 0 ? 1 : 2;
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const started = Date.now();
     try {
       const res = await rawRequest({ ...opts, timeoutMs });
@@ -82,8 +83,7 @@ async function fetchJson(api, opts) {
       if (res.status === 429 || res.status >= 500) {
         await logApi({ api, url: sanitizeUrl(opts.url), status: res.status, ok: false, durationMs, error: 'Retryable status' });
         lastErr = new ApiError(api, res.status === 429 ? `${api} rate limit reached.` : `${api} server error.`, res.status);
-        const wait = Math.min(Number(res.retryAfter) * 1000 || 800 * (attempt + 1), 2500);
-        await sleep(wait);
+        if (attempt + 1 < attempts) await sleep(Math.min(Number(res.retryAfter) * 1000 || 800 * (attempt + 1), 2500));
         continue;
       }
       if (res.status < 200 || res.status >= 300) {

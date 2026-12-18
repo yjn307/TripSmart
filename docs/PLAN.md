@@ -41,7 +41,7 @@ This is the planning package to submit before coding: screen map and wireframes 
 | | | **Total** | **20** |
 
 ## Risks verified early
-- **Expo Go can't receive remote push on Android (SDK 53+)** → plan a development build (EAS) + Firebase FCM V1 credentials from the start.
-- **Overpass public server can be slow/rate-limited** → 30 s timeout, 7-day cache, stale fallback, `OVERPASS_URL` override.
+- **Expo Go can't receive remote push on Android (SDK 53+)** → tested on an iPhone instead, where remote push works in Expo Go; Android would need a development build + Firebase FCM V1 credentials.
+- **Overpass public server can be slow/rate-limited** → confirmed during deployment; added three mirror servers, a lighter query, a 7-day cache and a stale fallback.
 - **Open-Meteo free tier is non-commercial** → acceptable for a student project; attribution shown.
-- **Back4App plan limits** (requests, jobs) → caching keeps request counts low; external scheduler documented if jobs aren't available.
+- **Back4App plan limits** (requests, jobs) → caching keeps request counts low. The free plan's scheduled-job limit was hit, so `weatherChecks` runs from GitHub Actions while `upcomingTripReminders` stays on Back4App.

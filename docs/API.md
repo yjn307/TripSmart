@@ -2,16 +2,16 @@
 
 ## Part A — External API inventory
 
-All calls are made from Cloud Code (`backend/cloud/lib/apis.js`) through `fetchJson()` → 10 s timeout (30 s for Overpass), one retry on HTTP 429/5xx (honours `Retry-After`, max 2.5 s), every attempt logged to `APILog`. Results go through `cached()` → stored in `APICache` with `fetchedAt`/`expiresAt`; when the live call fails and an expired copy exists, the stale copy is returned with `stale: true` and the UI shows “offline copy”.
+All calls are made from Cloud Code (`backend/cloud/lib/apis.js`) through `fetchJson()` → 10 s timeout by default, one retry on HTTP 429/5xx (Overpass and Frankfurter skip the retry and move to the next server instead) (honours `Retry-After`, max 2.5 s), every attempt logged to `APILog`. Results go through `cached()` → stored in `APICache` with `fetchedAt`/`expiresAt`; when the live call fails and an expired copy exists, the stale copy is returned with `stale: true` and the UI shows “offline copy”.
 
 | # | API | Endpoint used | Key? | Cache TTL | Free-tier terms / attribution |
 |---|---|---|---|---|---|
 | 1 | Open-Meteo Forecast | `api.open-meteo.com/v1/forecast?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum&current=…&forecast_days=16&timezone=auto` | No | 3 h | Free for **non-commercial** use, fair-use limits (~10 000 calls/day). Credit “Open-Meteo.com” (CC BY 4.0) — shown under every forecast. |
 | 2 | Open-Meteo Geocoding | `geocoding-api.open-meteo.com/v1/search?name=&count=15` | No | 7 days (default × 14) | Same terms as above. |
 | 3 | MediaWiki (Wikipedia) | `en.wikipedia.org/w/api.php?action=query&prop=extracts|pageimages|info&exintro&explaintext&redirects` | No | 7 days | Send a descriptive `User-Agent` (set `HTTP_USER_AGENT`). Text is CC BY-SA 4.0 — attribution + link shown. |
-| 4 | Frankfurter | `api.frankfurter.dev/v2/rates?base=&quotes=&date=` and `/v2/currencies` | No | historical: 1 year; latest: 6 h | Free, no key; reference rates published on working days (weekend → previous rate). |
+| 4 | Frankfurter | `api.frankfurter.dev/v2/rates?base=&quotes=&date=` and `/v2/currencies`; fallback `api.frankfurter.dev/v1/{date|latest}?base=&symbols=`, then `api.frankfurter.app` (8 s each) | No | historical: 1 year; latest: 6 h | Free, no key; reference rates published on working days (weekend → previous rate). |
 | 5 | Nager.Date | `nagerholidays.com/api/v4/Holidays/{CC}/{year}` (fallback `date.nager.at/api/v3/PublicHolidays/{year}/{CC}`) | No | 30 days | Free, open source. |
-| 6 | Overpass / OpenStreetMap | `POST overpass-api.de/api/interpreter` (tourism / historic / leisure / amenity POIs with a name within 6 km) | No | 7 days | Shared public server — keep queries light, cache aggressively, send a User-Agent. Data © OpenStreetMap contributors (ODbL) — shown on every list/map. Override with `OVERPASS_URL` env var to use a mirror. |
+| 6 | Overpass / OpenStreetMap | `POST overpass-api.de/api/interpreter` (named tourism / historic / leisure / amenity POIs within 5 km); falls back to `overpass.kumi.systems`, `overpass.private.coffee`, `maps.mail.ru` (12 s each, no retry) | No | 7 days | Shared public server — keep queries light, cache aggressively, send a User-Agent. Data © OpenStreetMap contributors (ODbL) — shown on every list/map. Override with `OVERPASS_URL` env var to use a mirror. |
 | — | Expo Push API | `POST exp.host/--/api/v2/push/send`, `/push/getReceipts` | Optional `EXPO_ACCESS_TOKEN` | — | Batches ≤ 100 messages; receipts checked ≥ 15 min later. |
 
 **Map tiles:** the app uses the platform map provider through `react-native-maps` (Apple Maps on iOS, Google Maps SDK on Android) which renders its own legal attribution; OSM attribution is shown for the POI data.
@@ -63,7 +63,7 @@ Call from clients with `Parse.Cloud.run(name, params)`. All require a signed-in 
 `adminCheck` · `adminStats` · `adminListUsers{search?, page?}` · `adminSetUserDisabled{userId, disabled, confirm:true}` · `adminListTrips{page?}` · `adminBroadcast{title, body, confirm:true}` · `adminApiLogs{api?, onlyFailures?}` · `adminNotificationHistory{status?, type?}` · `adminGetSettings` · `adminUpdateSettings{settings}`
 
 ### Jobs
-`upcomingTripReminders{daysAhead?=3}` · `weatherChecks` · `checkPushReceipts` — see README §2.6.
+`upcomingTripReminders{daysAhead?=3}` (Back4App scheduler, daily) · `weatherChecks` (GitHub Actions, every 6 h; also checks push receipts) · `checkPushReceipts` — see README §2 step 7. A job can also be started with `POST https://parseapi.back4app.com/jobs/<name>` and the master key, which is what the GitHub workflow does.
 
 ### Push payload
 ```json

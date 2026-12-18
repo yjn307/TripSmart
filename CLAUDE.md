@@ -23,9 +23,13 @@
 - New class → add it to `backend/scripts/setup-schema.js` (fields, CLP, indexes) and `docs/SCHEMA.md`.
 - Use `npx expo install <pkg>` for mobile dependencies.
 
+## Deploying Cloud Code
+Back4App runs the single bundled file. After any change in `backend/cloud/`: `cd backend && npm run bundle`, then paste `backend/dist/main.js` over `cloud/main.js` in the Back4App dashboard and click **DEPLOY**. Commit both the source and `dist/main.js`.
+
 ## Commands
 ```bash
 cd backend && npm run check && npm test          # Cloud Code loads + unit tests
+cd backend && npm run bundle                      # rebuild dist/main.js for Back4App
 cd backend && npm run smoke                       # live end-to-end against Back4App
 cd mobile && npx tsc --noEmit && npx eslint src   # typecheck + lint
 cd admin && npm run build
