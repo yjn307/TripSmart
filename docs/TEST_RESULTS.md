@@ -119,8 +119,8 @@ Bugs found and fixed by these runs: `beforeSave _User` blocked sign-up; `APICach
 | 4 | Expenses in different currencies; totals and threshold alert | Budget 100 USD; add 50 EUR + 40 USD → budget warning push + in-app | | |
 | 5 | Packing list generated; completed items persist | Suggest → tick 3 → restart → still ticked | | |
 | 6 | Invite second user; unauthorized users can't access | Invite user B (viewer) → B accepts; user C gets “Trip not found” (smoke test steps 12–14) | | |
-| 7 | Real remote push opens associated screen | Dev build on phone; trigger itinerary/budget alert with app closed → tap → correct screen | | |
-| 8 | Both scheduled jobs + duplicate prevention | Back4App → Jobs → run `upcomingTripReminders` twice (2nd sends 0); same for `weatherChecks`; show job status messages | | |
+| 7 | Real remote push opens associated screen | iPhone + Expo Go (registered in Settings); generate an itinerary or cross the budget threshold with the app in the background → tap → correct screen. Admin → Notification history shows *sent* → *delivered* | | |
+| 8 | Both scheduled jobs + duplicate prevention | `upcomingTripReminders`: Back4App schedule (daily) — run twice, 2nd sends 0. `weatherChecks`: GitHub Actions schedule (every 6 h) — **Run workflow** twice, 2nd sends 0. Show Back4App job status + GitHub run history | | |
 | 9 | Simulated API failure → usable error state | Admin → Settings → simulate `open-meteo` → Weather screen shows error + Try again; uncheck → recovers | | |
 | 10 | Admin access + rejection of non-admin | Admin login works; normal user sees “Administrator access required.” | | |
 
